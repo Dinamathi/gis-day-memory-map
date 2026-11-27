@@ -154,7 +154,7 @@
         <label for="message">Message (max 250 chars)</label>
         <textarea id="message" rows="4" maxlength="250" placeholder="Why is this place special?" required></textarea>
 
-        <label for="photo">Photo (optional, max 2 MB)</label>
+        <label for="photo">Photo (optional, max 50 MB, 1 photo per person)</label>
         <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" />
         <div id="photoPreviewContainer" class="photo-preview-container">
           <img id="photoPreview" class="photo-preview" alt="Photo preview" />
@@ -457,7 +457,7 @@
     const consentCheckboxDiv = document.getElementById('consentCheckbox');
     const removePhotoBtn = document.getElementById('removePhoto');
 
-    // Compress image to reduce file size (target ~300-400 KB for 10x reduction)
+    // Compress image aggressively to reduce file size (target ~200-300 KB)
     async function compressImage(file) {
       return new Promise((resolve) => {
         const reader = new FileReader();
@@ -467,7 +467,7 @@
             const canvas = document.createElement('canvas');
             let width = img.width;
             let height = img.height;
-            const maxDim = 1200;
+            const maxDim = 800;  // Reduced from 1200 for more compression
             
             if (width > height) {
               if (width > maxDim) {
@@ -486,8 +486,8 @@
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
             
-            // Compress JPEG with quality 0.75 for good balance of quality/size
-            const compressed = canvas.toDataURL('image/jpeg', 0.75);
+            // Compress JPEG with quality 0.60 for aggressive compression
+            const compressed = canvas.toDataURL('image/jpeg', 0.60);
             resolve(compressed);
           };
           img.src = e.target.result;
@@ -513,9 +513,9 @@
         return;
       }
 
-      // Validate file size (max 2 MB original)
-      if (file.size > 2 * 1024 * 1024) {
-        alert('File size must be less than 2 MB.');
+      // Validate file size (max 50 MB original - handles most camera photos)
+      if (file.size > 50 * 1024 * 1024) {
+        alert('File size must be less than 50 MB.');
         photoInput.value = '';
         return;
       }

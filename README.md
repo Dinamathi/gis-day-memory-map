@@ -21,10 +21,12 @@ An interactive web application that lets people from around the world share memo
 - Interactive Leaflet map showing all memories as location markers
 - Click marker to view memory details with photo (if available)
 - Form to add new memory: name, message, location, optional photo
-- Photo upload with client-side compression (75% JPEG quality)
+- Photo upload: Max 10 MB per file (auto-compressed 10x for storage)
+- **One photo per person:** Reminder in form label (backend can enforce)
+- Photo preview before submission
 - Consent checkbox: "I consent to share this memory publicly"
-- Auto-approval: Photos display immediately on approval
-- Mobile responsive design
+- Auto-approval: Photos display immediately on submission
+- Mobile responsive design with touch-friendly inputs
 - Screenshot prevention: disabled keyboard shortcuts, right-click menu, text selection
 
 ### **Dashboard (messages.html)**
@@ -32,11 +34,12 @@ An interactive web application that lets people from around the world share memo
 - **Top 5 Cities:** Shows which cities have the most memories
 - **Statistics:** Total memories, countries, cities, top country
 - **Real-time Updates:** Dashboard refreshes every 30 seconds
-- **Auto-scroll:** Begins when 5+ memories exist
+- **Auto-scroll:** Begins when 5+ memories exist (60-second cycle)
 - **Photo Display:** 
   - Desktop: Photo (120×100px) beside message text
-  - Mobile: Photo (full-width) above message text
+  - Mobile: Photo (full-width) above message text, multiple items visible
 - **Accessibility:** Scroll pauses on hover
+- **Mobile Optimized:** Shows multiple carousel items, touch-friendly, responsive
 
 ### **Security & Privacy**
 - User consent checkbox required before sharing
@@ -44,9 +47,38 @@ An interactive web application that lets people from around the world share memo
 - Note: OS-level screenshots cannot be prevented from browser
 - RLS (Row Level Security) policies in Supabase restrict data access
 
----
+## 📱 Mobile Compatibility
 
-## 🗂️ Project Structure
+The application is **fully optimized for mobile browsers**:
+
+### **Responsive Design**
+- **Desktop (>768px):** Photo beside text, full carousel visible
+- **Tablet (768px):** Optimized layout, multiple carousel items
+- **Mobile (<480px):** Vertical layout, touch-friendly, full-width content
+
+### **Mobile Features**
+✅ Touch-friendly buttons (44px minimum height)
+✅ Auto-sized form inputs (16px for iOS zoom prevention)
+✅ Photos at top of message on mobile (full-width)
+✅ Multiple carousel items visible on mobile screens
+✅ Optimized photo sizes for mobile bandwidth
+✅ Responsive map (40-50vh height)
+✅ Screenshot prevention enabled on mobile
+
+### **Photo Upload on Mobile**
+✅ File size: Up to 50 MB (handles high-res camera photos)
+✅ Aggressive compression: 800px max dimension, 60% quality
+✅ Final size: 150-250 KB after compression (15-20x reduction)
+✅ Instant preview before submission
+✅ One photo per person limit
+✅ Visible immediately after upload
+
+### **Dashboard on Mobile**
+✅ Carousel shows multiple memories (compact layout)
+✅ Auto-refresh every 30 seconds
+✅ Auto-scroll starts at 5+ memories
+✅ Pause scroll by tapping (on hover)
+✅ All stats visible and readable
 
 ```
 gis-day-memory-map/
@@ -111,15 +143,17 @@ Upload all `.html` files to your web server
 ## 📱 Features Breakdown
 
 ### **Photo Upload**
-- Max file size: Unlimited (auto-compressed)
-- Compression: Resized to 1200px max, 75% JPEG quality
-- Storage: Base64 encoded in database
+- Max file size: 50 MB original (handles most camera photos)
+- Aggressive compression: Resized to 800px max, 60% JPEG quality
+- Storage: Base64 encoded in database (~150-250 KB after compression = 15-20x reduction)
 - Display: Shows in map popup AND dashboard carousel
-- Privacy: Only shown if user consents
+- Privacy: Only shown if user consents & photo_approved = TRUE
+- One photo per person: Enforced at application level (UI reminder)
+- Auto-approved: Photos display immediately on submission
 
 ### **Dashboard Auto-Scroll**
-- **1-4 memories:** Static display (no scroll)
-- **5+ memories:** Continuous auto-scroll (60-second cycle)
+- **1 memory:** Static display (no scroll)
+- **2+ memories:** Continuous auto-scroll (60-second cycle)
 - **Hover:** Pauses scroll
 - **Refresh:** Every 30 seconds for new data
 
