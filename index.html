@@ -457,42 +457,119 @@
     const consentCheckboxDiv = document.getElementById('consentCheckbox');
     const removePhotoBtn = document.getElementById('removePhoto');
 
-    // Compress image aggressively to reduce file size (target ~200-300 KB)
+    // Compress image aggressively to reduce file size (target ~100-150 KB)
     async function compressImage(file) {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = document.createElement('canvas');
-            let width = img.width;
-            let height = img.height;
-            const maxDim = 800;  // Reduced from 1200 for more compression
-            
-            if (width > height) {
-              if (width > maxDim) {
-                height = Math.round(height * (maxDim / width));
-                width = maxDim;
-              }
-            } else {
-              if (height > maxDim) {
-                width = Math.round(width * (maxDim / height));
-                height = maxDim;
-              }
-            }
-            
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, width, height);
-            
-            // Compress JPEG with quality 0.60 for aggressive compression
-            const compressed = canvas.toDataURL('image/jpeg', 0.60);
-            resolve(compressed);
+      return new Promise((resolve, reject) => {
+        try {
+          const reader = new FileReader();
+          
+          reader.onerror = () => {
+            reject(new Error('Failed to read file'));
           };
-          img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
+          
+          reader.onload = (e) => {
+            try {
+              const img = new Image();
+              
+              img.onerror = () => {
+                reject(new Error('Failed to load image - invalid format'));
+              };
+              
+              img.onload = () => {
+                try {
+                  const canvas = document.createElement('canvas');
+                  let width = img.width;
+                  let height = img.height;
+                  
+                  // Adaptive compression based on original size
+                  let maxDim = 1024;  // Default for large images
+                  let quality = 0.65;
+                  
+                  // For small images like 9MP phones, use smaller dimension
+                  if (width <= 2500 && height <= 2500) {
+                    maxDim = 720;     // Perfect for phone displays
+                    quality = 0.70;   // Can afford slightly better quality
+                  } else if (width <= 4000 && height <= 4000) {
+                    maxDim = 800;     // Standard compression
+                    quality = 0.60;
+                  } else {
+                    maxDim = 1024;    // Large images
+                    quality = 0.55;
+                  }
+                  
+                  if (width > height) {
+                    if (width > maxDim) {
+                      height = Math.round(height * (maxDim / width));
+                      width = maxDim;
+                    }
+                  } else {
+                    if (height > maxDim) {
+                      width = Math.round(width * (maxDim / height));
+                      height = maxDim;
+                    }
+                  }
+                  
+                  canvas.width = width;
+                  canvas.height = height;
+                  const ctx = canvas.getContext('2d');
+                  
+                  if (!ctx) {
+                    reject(new Error('Failed to get canvas context'));
+                    return;
+                  }
+                  
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fillRect(0, 0, width, height);
+                  ctx.drawImage(img, 0, 0, width, height);
+                  
+                  // Try WebP first (better compression), fallback to JPEG
+                  let compressed = null;
+                  
+                  try {
+                    compressed = canvas.toDataURL('image/webp', quality);
+                    // If WebP result is larger than JPEG, use JPEG
+                    const jpegCompressed = canvas.toDataURL('image/jpeg', quality);
+                    if (jpegCompressed.length < compressed.length) {
+                      compressed = jpegCompressed;
+                    }
+                  } catch (e) {
+                    // WebP not supported, use JPEG
+                    compressed = canvas.toDataURL('image/jpeg', quality);
+                  }
+                  
+                  if (!compressed || compressed.length === 0) {
+                    reject(new Error('Compression failed - empty result'));
+                    return;
+                  }
+                  
+                  const compressionRatio = (file.size / compressed.length).toFixed(1);
+                  console.log('Image compressed successfully:', {
+                    originalSize: file.size + ' bytes',
+                    originalSizeKB: (file.size / 1024).toFixed(1) + ' KB',
+                    originalDimensions: img.width + 'x' + img.height + 'px',
+                    compressedSize: compressed.length + ' bytes',
+                    compressedSizeKB: (compressed.length / 1024).toFixed(1) + ' KB',
+                    compressedDimensions: width + 'x' + height + 'px',
+                    ratio: compressionRatio + 'x',
+                    quality: (quality * 100).toFixed(0) + '%'
+                  });
+                  
+                  resolve(compressed);
+                } catch (err) {
+                  reject(err);
+                }
+              };
+              
+              img.src = e.target.result;
+            } catch (err) {
+              reject(err);
+            }
+          };
+          
+          reader.readAsDataURL(file);
+        } catch (err) {
+          reject(err);
+        }
       });
     }
 
@@ -561,10 +638,19 @@
         return alert('Please confirm that the photo contains no people and you have permission to share it.');
       }
       
+      // Validate message
+      if (!message) return alert('Please enter a message.');
+      
       // Show loading
       loadingOverlay.style.display = 'flex';
       const submissionId = Date.now();
       pendingSubmission = submissionId;
+      
+      console.log('Form submission started:', {
+        hasPhoto: !!selectedPhotoData,
+        photoSize: selectedPhotoData?.length || 0,
+        coordinates: { lat, lng }
+      });
       
       // Optional reverse geocode to get place name (uses Nominatim). Be mindful of rate limits.
       let placeName = '';
@@ -590,18 +676,28 @@
 
         // Add photo fields if photo is selected
         if (selectedPhotoData) {
+          console.log('Adding photo to submission:', {
+            photoSize: selectedPhotoData.length,
+            photoSizeKB: (selectedPhotoData.length / 1024).toFixed(1)
+          });
           recordData.photo_data = selectedPhotoData;
           recordData.photo_approved = true;
           recordData.user_consents_sharing = true;
           recordData.approved_at = new Date().toISOString();
         }
 
+        console.log('Sending data to Supabase...');
         const { data, error } = await supabase
           .from('memories')
           .insert([recordData])
           .select();
         
-        if (error) throw error;
+        if (error) {
+          console.error('Supabase error:', error);
+          throw error;
+        }
+        
+        console.log('Data saved successfully:', data);
         
         // Immediately reload memories to show the new pin
         await loadMemories();
@@ -619,8 +715,9 @@
         
         alert('Thanks — your memory is added to the map!');
       }catch(err){
-        console.error(err);
-        alert('There was an error saving your memory. Check the console.');
+        console.error('Form submission error:', err);
+        console.error('Error details:', err.message, err.code, err.details);
+        alert('Error: ' + (err.message || 'Failed to save memory. Check console for details.'));
         // Hide loading on error
         loadingOverlay.style.display = 'none';
       }

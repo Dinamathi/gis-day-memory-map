@@ -67,8 +67,10 @@ The application is **fully optimized for mobile browsers**:
 
 ### **Photo Upload on Mobile**
 ✅ File size: Up to 50 MB (handles high-res camera photos)
-✅ Aggressive compression: 800px max dimension, 60% quality
-✅ Final size: 150-250 KB after compression (15-20x reduction)
+✅ Adaptive compression: Auto-detects phone specs (720px-1024px)
+✅ Quality: Auto-adjusted (55-70% based on image size)
+✅ Final size: 100-200 KB typical for phone photos
+✅ Format: Tries WebP first (better compression), falls back to JPEG
 ✅ Instant preview before submission
 ✅ One photo per person limit
 ✅ Visible immediately after upload
@@ -143,9 +145,13 @@ Upload all `.html` files to your web server
 ## 📱 Features Breakdown
 
 ### **Photo Upload**
-- Max file size: 50 MB original (handles most camera photos)
-- Aggressive compression: Resized to 800px max, 60% JPEG quality
-- Storage: Base64 encoded in database (~150-250 KB after compression = 15-20x reduction)
+- Max file size: 50 MB original (handles all phone cameras)
+- **Adaptive compression:**
+  - 9MP phones (2268×4032): Compress to 720px, 70% quality
+  - Standard phones: Compress to 800px, 60% quality  
+  - Large images: Compress to 1024px, 55% quality
+- Storage: Base64 encoded in database (~100-150 KB typical)
+- Format: Tries WebP first (better compression), falls back to JPEG
 - Display: Shows in map popup AND dashboard carousel
 - Privacy: Only shown if user consents & photo_approved = TRUE
 - One photo per person: Enforced at application level (UI reminder)
@@ -227,24 +233,65 @@ In `messages.html`, CSS:
 
 ## 🐛 Troubleshooting
 
-### **400 Error When Uploading Photos**
-- Run `migrations-add-photo-support.sql` first
-- Check Supabase table has columns: `photo_data`, `photo_approved`, `user_consents_sharing`
+### **Photo Upload Issues**
 
-### **No Memories Show on Map**
-- Run `supabase-policies.sql` to enable RLS
+**❌ Photo not compressing/uploading?**
+- Check browser console (F12 → Console tab)
+- Look for error messages (file read error, image load error, etc.)
+- Try a different image file
+- Ensure file is actual image (JPEG/PNG/WebP)
+- Check file size is under 50 MB
+
+**Console debugging tips:**
+- Look for log message: `Image compressed successfully: {...}`
+- If not found, compression failed - check error message
+- Error "Failed to load image" → Image corrupted or invalid format
+- Error "Failed to get canvas context" → Browser compatibility issue
+
+**❌ Photo uploads but doesn't appear?**
+- Hard refresh browser: `Ctrl+Shift+R` (Windows) or `Cmd+Shift+R` (Mac)
+- Check Supabase - verify `photo_data` column has content
+- Verify `photo_approved = TRUE` in database
+- Verify `user_consents_sharing = TRUE` in database
+- Check dashboard 30-second refresh shows photo
+
+**❌ Image quality is poor?**
+- Quality settings are adaptive based on image size:
+  - 9MP phones (2268×4032): Compress to 720px @ 70% quality
+  - Standard phones: Compress to 800px @ 60% quality
+  - Large images: Compress to 1024px @ 55% quality
+- Expected result: 100-150 KB for typical phone photos
+
+### **Map Display Issues**
+
+**400 Error When Uploading Photos**
+- Run `SETUP.sql` migration first (adds photo columns)
+- Check Supabase table has: `photo_data`, `photo_approved`, `user_consents_sharing`
+
+**No Memories Show on Map**
+- Run `SETUP.sql` to enable RLS (Row Level Security)
 - Check Supabase `memories` table has data
 - Hard refresh browser (Ctrl+Shift+R)
+- Check browser console for Supabase connection errors
 
-### **Photos Don't Display**
+**Photos Don't Display in Popups**
+- Verify `photo_data` column is not NULL
 - Verify `photo_approved = TRUE` in database
-- Check `photo_data` column is not NULL
-- Verify photo size (should be Base64 string)
+- Verify photo size (Base64 string, 100-250 KB typical)
+- Check browser console for image loading errors
 
-### **Dashboard Not Updating**
+### **Dashboard Issues**
+
+**Dashboard Not Updating**
 - Check browser console for errors
 - Verify Supabase connection (look for `postgres_changes` logs)
 - Try hard refresh (Ctrl+Shift+R)
+- Check 30-second auto-refresh is working
+
+**Carousel Only Shows 1 Memory**
+- Carousel shows all memories below 2 items (no scroll)
+- Carousel auto-scrolls when 2+ memories exist
+- If not scrolling at 2+, check browser console for CSS animation errors
 
 ---
 
@@ -272,8 +319,9 @@ In `messages.html`, CSS:
 
 - **QR Code:** Use `qr-generator.html` to create shareable QR code linking to map
 - **Mobile First:** Design is fully responsive (tested at 768px breakpoint)
-- **Performance:** Photos compressed 10x before upload (saves database space)
-- **Storage:** 200 photos × 400KB avg = 80MB (free tier has 500MB)
+- **Performance:** Photos compressed 15-20x before upload (saves database space)
+- **Storage:** 200 photos @ 100-150 KB = 20-30 MB (free tier has 500 MB available)
+- **Typical Photo:** 9MP phone photo (~102 KB) → compresses to ~100 KB (minimal change)
 
 ---
 
