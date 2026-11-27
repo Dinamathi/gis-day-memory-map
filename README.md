@@ -1,1 +1,256 @@
-# gis-day-memory-map
+# 🌍 GIS Day Memory Map
+
+An interactive web application that lets people from around the world share memories and photos pinned to their locations on a map.
+
+---
+
+## 📋 Project Overview
+
+**GIS Day Memory Map** is a real-time, collaborative mapping application where users can:
+- 📍 Pin memories to specific locations on an interactive map
+- 🏙️ View latest memories in a live dashboard with auto-scrolling carousel
+- 📸 Upload optional photos with memories (auto-compressed 10x)
+- 🌍 See memories from people worldwide in real-time
+- 📊 View statistics (total memories, countries, cities, top contributors)
+
+---
+
+## 🎯 Key Features
+
+### **Map Interface (index.html)**
+- Interactive Leaflet map showing all memories as location markers
+- Click marker to view memory details with photo (if available)
+- Form to add new memory: name, message, location, optional photo
+- Photo upload with client-side compression (75% JPEG quality)
+- Consent checkbox: "I consent to share this memory publicly"
+- Auto-approval: Photos display immediately on approval
+- Mobile responsive design
+- Screenshot prevention: disabled keyboard shortcuts, right-click menu, text selection
+
+### **Dashboard (messages.html)**
+- **Latest Memories Carousel:** Auto-scrolling messages with photos
+- **Top 5 Cities:** Shows which cities have the most memories
+- **Statistics:** Total memories, countries, cities, top country
+- **Real-time Updates:** Dashboard refreshes every 30 seconds
+- **Auto-scroll:** Begins when 5+ memories exist
+- **Photo Display:** 
+  - Desktop: Photo (120×100px) beside message text
+  - Mobile: Photo (full-width) above message text
+- **Accessibility:** Scroll pauses on hover
+
+### **Security & Privacy**
+- User consent checkbox required before sharing
+- Screenshot prevention (disable Print Screen, Ctrl+Shift+S, context menu, F12)
+- Note: OS-level screenshots cannot be prevented from browser
+- RLS (Row Level Security) policies in Supabase restrict data access
+
+---
+
+## 🗂️ Project Structure
+
+```
+gis-day-memory-map/
+├── index.html                    # Main map interface
+├── messages.html                 # Dashboard with latest memories
+├── qr-generator.html            # QR code generator utility
+├── supabase-policies.sql        # RLS (Row Level Security) policies
+├── migrations-add-photo-support.sql  # Database migration for photo feature
+├── BACKUP_AND_CLEAR_QUERY.sql   # SQL scripts for data management
+└── README.md                     # This file
+```
+
+---
+
+## 🗄️ Database Schema
+
+**Table: `memories`**
+| Column | Type | Description |
+|--------|------|-------------|
+| id | UUID | Unique identifier |
+| name | TEXT | Person's name |
+| message | TEXT | Memory text |
+| place_name | TEXT | Location (city, country) |
+| latitude | FLOAT | Map latitude |
+| longitude | FLOAT | Map longitude |
+| photo_data | TEXT | Base64-encoded photo |
+| photo_approved | BOOLEAN | Auto-approved on submission |
+| user_consents_sharing | BOOLEAN | User consent checkbox |
+| timestamp | TIMESTAMP | When memory was added |
+| approved_at | TIMESTAMP | When photo was approved |
+
+---
+
+## 🚀 Setup & Deployment
+
+### **1. Prerequisites**
+- Supabase project (free tier works)
+- Web hosting or local server
+
+### **2. Database Setup**
+1. Create Supabase project
+2. Run `supabase-policies.sql` in SQL Editor (enable RLS)
+3. Run `migrations-add-photo-support.sql` in SQL Editor (add photo columns)
+
+### **3. Configure API Keys**
+In `index.html` and `messages.html`, update:
+```javascript
+const SUPABASE_URL = 'your-project-url';
+const SUPABASE_ANON_KEY = 'your-anon-key';
+```
+
+### **4. Deploy Files**
+Upload all `.html` files to your web server
+
+### **5. Test**
+- Visit `index.html` - add a memory with photo
+- Visit `messages.html` - verify photo appears in carousel
+- Check map on `index.html` - verify marker appears
+
+---
+
+## 📱 Features Breakdown
+
+### **Photo Upload**
+- Max file size: Unlimited (auto-compressed)
+- Compression: Resized to 1200px max, 75% JPEG quality
+- Storage: Base64 encoded in database
+- Display: Shows in map popup AND dashboard carousel
+- Privacy: Only shown if user consents
+
+### **Dashboard Auto-Scroll**
+- **1-4 memories:** Static display (no scroll)
+- **5+ memories:** Continuous auto-scroll (60-second cycle)
+- **Hover:** Pauses scroll
+- **Refresh:** Every 30 seconds for new data
+
+### **Real-time Updates**
+- Supabase `postgres_changes` subscription for instant updates
+- Periodic refresh every 30 seconds as backup
+
+### **Screenshot Prevention**
+Blocked shortcuts:
+- PrintScreen
+- Ctrl+Shift+S (Windows screenshot)
+- Cmd+Shift+3, Cmd+Shift+4 (Mac screenshot)
+- Ctrl+P / Cmd+P (Print)
+- F12 (Developer Tools)
+- Ctrl+Shift+I (Developer Tools)
+- Right-click context menu
+- Text selection (user-select: none)
+
+**Note:** OS-level screenshot tools (Print Screen button, screen capture apps) cannot be blocked from browser - this is a browser security limitation.
+
+---
+
+## 🔄 Data Management
+
+### **Backup Memories**
+```sql
+CREATE TABLE memories_backup AS SELECT * FROM memories;
+```
+
+### **Clear All Records** (Keeps table structure)
+```sql
+DELETE FROM memories;
+```
+
+### **Restore from Backup**
+```sql
+INSERT INTO memories SELECT * FROM memories_backup;
+```
+
+### **Delete Backup Table**
+```sql
+DROP TABLE memories_backup;
+```
+
+---
+
+## 🎨 Customization
+
+### **Change Map Center**
+In `index.html`, find `L.map()`:
+```javascript
+const map = L.map('map').setView([40, 0], 2);  // [latitude, longitude, zoom]
+```
+
+### **Change Carousel Speed**
+In `messages.html`, CSS:
+```css
+.message-track { animation: scroll-rail 60s linear infinite; }  /* 60s = speed */
+```
+
+### **Adjust Photo Size**
+In `messages.html`, CSS:
+```css
+.message-item-photo { width: 120px; height: 100px; }  /* Desktop size */
+@media (max-width: 768px) {
+  .message-item-photo { width: 100%; height: 140px; }  /* Mobile size */
+}
+```
+
+---
+
+## 🐛 Troubleshooting
+
+### **400 Error When Uploading Photos**
+- Run `migrations-add-photo-support.sql` first
+- Check Supabase table has columns: `photo_data`, `photo_approved`, `user_consents_sharing`
+
+### **No Memories Show on Map**
+- Run `supabase-policies.sql` to enable RLS
+- Check Supabase `memories` table has data
+- Hard refresh browser (Ctrl+Shift+R)
+
+### **Photos Don't Display**
+- Verify `photo_approved = TRUE` in database
+- Check `photo_data` column is not NULL
+- Verify photo size (should be Base64 string)
+
+### **Dashboard Not Updating**
+- Check browser console for errors
+- Verify Supabase connection (look for `postgres_changes` logs)
+- Try hard refresh (Ctrl+Shift+R)
+
+---
+
+## 📊 Statistics Tracked
+
+- **Total Memories:** Count of all submissions
+- **Countries:** Unique country count
+- **Cities:** Unique city count
+- **Top Country:** Country with most memories
+- **Top 5 Cities:** Cities with most memories (shown as badges)
+
+---
+
+## 🔐 Security Notes
+
+- **RLS Enabled:** Row Level Security policies restrict access
+- **Anonymous Access:** Public anon key only allows read & insert
+- **No Update/Delete:** Users cannot modify or delete others' memories
+- **Photo Privacy:** Requires explicit user consent before sharing
+- **Screenshot Prevention:** Client-side only (not OS-level protection)
+
+---
+
+## 💡 Tips
+
+- **QR Code:** Use `qr-generator.html` to create shareable QR code linking to map
+- **Mobile First:** Design is fully responsive (tested at 768px breakpoint)
+- **Performance:** Photos compressed 10x before upload (saves database space)
+- **Storage:** 200 photos × 400KB avg = 80MB (free tier has 500MB)
+
+---
+
+## 📞 Support
+
+For issues or questions:
+1. Check troubleshooting section above
+2. Review Supabase SQL logs
+3. Check browser console for errors (F12 → Console tab)
+4. Verify all API keys are correct
+
+---
+
+**Last Updated:** November 2026 | GIS Day Memory Map v1.0

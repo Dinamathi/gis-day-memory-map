@@ -7,14 +7,22 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <style>
     * {box-sizing:border-box}
-    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;padding:0;background:#f6f8fb;color:#0b1220;-webkit-font-smoothing:antialiased}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;padding:0;background:#f6f8fb;color:#0b1220;-webkit-font-smoothing:antialiased;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}
     header{display:flex;gap:16px;align-items:center;padding:18px;background:linear-gradient(90deg,#0b74de22,#0b74de11);flex-wrap:wrap}
     .doodle{width:220px;height:80px;cursor:pointer;flex-shrink:0}
     .container{display:grid;grid-template-columns:360px 1fr;gap:18px;padding:18px}
     .card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(11,18,32,0.06)}
     form label{display:block;font-weight:600;margin-top:8px}
     input,textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef8;margin-top:6px}
+    input[type="file"]{padding:4px;cursor:pointer}
     button{margin-top:10px;padding:10px 12px;border-radius:9px;border:0;background:#0b74de;color:#fff;font-weight:700;cursor:pointer}
+    .photo-preview-container{margin-top:12px;border:1px solid #e6eef8;border-radius:8px;padding:12px;background:#f6f8fb;display:none}
+    .photo-preview-container.show{display:block}
+    .photo-preview{max-width:100%;max-height:200px;border-radius:6px;margin-bottom:8px}
+    .photo-info{font-size:12px;color:#6b7a8b;margin-top:6px}
+    .checkbox-group{display:flex;gap:8px;margin-top:10px;align-items:flex-start}
+    .checkbox-group input[type="checkbox"]{width:18px;height:18px;margin-top:2px;cursor:pointer;flex-shrink:0}
+    .checkbox-group label{margin-top:0;font-weight:normal;font-size:14px;flex:1}
     #map{height:78vh;border-radius:12px}
     footer{padding:12px;text-align:center;color:#5b6b7a}
     .tiny{font-size:12px;color:#6b7a8b}
@@ -146,6 +154,20 @@
         <label for="message">Message (max 250 chars)</label>
         <textarea id="message" rows="4" maxlength="250" placeholder="Why is this place special?" required></textarea>
 
+        <label for="photo">Photo (optional, max 2 MB)</label>
+        <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" />
+        <div id="photoPreviewContainer" class="photo-preview-container">
+          <img id="photoPreview" class="photo-preview" alt="Photo preview" />
+          <div class="photo-info">
+            <span id="photoSize"></span> • <button type="button" id="removePhoto" class="btn-ghost" style="margin-top:0;padding:4px 8px;font-size:12px">Remove</button>
+          </div>
+        </div>
+
+        <div id="consentCheckbox" class="checkbox-group" style="display:none">
+          <input type="checkbox" id="consentSharing" />
+          <label for="consentSharing">I confirm this photo contains no people and I have permission to share it</label>
+        </div>
+
         <div class="controls">
           <button type="submit">Add to Map</button>
           <button type="button" id="useMyLocation" class="btn-ghost">Use my location</button>
@@ -226,9 +248,28 @@
       dragging: true,
       scrollWheelZoom: !isMobile
     }).setView([20,0], 2);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap contributors'
-    }).addTo(map);
+    // Providers are tried in order; a tile error switches to the next one.
+    const tileProviders = [
+      { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attribution: 'Tiles &copy; Esri' },
+      { url: 'https://tiles.stadiamaps.com/tiles/osm_bright/{z}/{x}/{y}.png', attribution: '&copy; Stadia Maps &copy; OpenStreetMap contributors' },
+      { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap contributors, OpenTopoMap' },
+      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap contributors' }
+    ];
+    let tileIndex = 0;
+    let baseLayer = null;
+
+    function loadBaseLayer() {
+      if (baseLayer) map.removeLayer(baseLayer);
+      const p = tileProviders[tileIndex];
+      baseLayer = L.tileLayer(p.url, { attribution: p.attribution, maxZoom: 18 }).addTo(map);
+      baseLayer.once('tileerror', () => {
+        if (tileIndex < tileProviders.length - 1) {
+          tileIndex++;
+          loadBaseLayer();
+        }
+      });
+    }
+    loadBaseLayer();
 
     // markersLayer to manage markers
     const markersLayer = L.layerGroup().addTo(map);
@@ -236,6 +277,21 @@
     // keep local cache for simple stats
     let cache = [];
     let pendingSubmission = null;
+
+    // Helper function to generate popup content HTML with optional photo
+    function getPopupContentHTML(memory) {
+      let html = `<b>${escapeHtml(memory.name || 'Anonymous')}</b><br>`;
+      
+      // Show photo if present and approved (or no approval needed)
+      if (memory.photo_data && (memory.photo_approved || !memory.user_consents_sharing)) {
+        html += `<img src="${memory.photo_data}" style="max-width:100%;max-height:200px;border-radius:4px;margin:8px 0;" alt="Memory photo" /><br>`;
+      } else if (memory.photo_data && memory.user_consents_sharing && !memory.photo_approved) {
+        html += `<div style="font-size:11px;color:#9ca3af;margin:6px 0;font-style:italic;">📷 Photo pending organizer review</div>`;
+      }
+      
+      html += `${escapeHtml(memory.message)}<br><small class='tiny'>${escapeHtml(memory.place_name || '')}</small>`;
+      return html;
+    }
 
     // Function to process and display memories
     function processMemories(memories) {
@@ -265,7 +321,7 @@
         if (memories.length === 1) {
           // Single memory - simple popup
           const d = memories[0];
-          mk.bindPopup(`<b>${escapeHtml(d.name || 'Anonymous')}</b><br>${escapeHtml(d.message)}<br><small class='tiny'>${escapeHtml(d.place_name || '')}</small>`, {
+          mk.bindPopup(getPopupContentHTML(d), {
             maxWidth: isMobile ? 250 : 300,
             autoPan: true,
             autoPanPadding: [50, 50]
@@ -287,9 +343,7 @@
                   </div>
                 </div>
                 <div class="popup-content">
-                  <b>${escapeHtml(d.name || 'Anonymous')}</b><br>
-                  ${escapeHtml(d.message)}<br>
-                  <small class='tiny'>${escapeHtml(d.place_name || '')}</small>
+                  ${getPopupContentHTML(d)}
                 </div>
               </div>
             `;
@@ -391,13 +445,121 @@
     const form = document.getElementById('memoryForm');
     const loadingOverlay = document.getElementById('loadingOverlay');
 
+    // ===== Photo handling =====
+    let selectedPhotoData = null;
+    let selectedPhotoSize = 0;
+
+    const photoInput = document.getElementById('photo');
+    const photoPreviewContainer = document.getElementById('photoPreviewContainer');
+    const photoPreview = document.getElementById('photoPreview');
+    const photoSize = document.getElementById('photoSize');
+    const consentCheckbox = document.getElementById('consentSharing');
+    const consentCheckboxDiv = document.getElementById('consentCheckbox');
+    const removePhotoBtn = document.getElementById('removePhoto');
+
+    // Compress image to reduce file size (target ~300-400 KB for 10x reduction)
+    async function compressImage(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const maxDim = 1200;
+            
+            if (width > height) {
+              if (width > maxDim) {
+                height = Math.round(height * (maxDim / width));
+                width = maxDim;
+              }
+            } else {
+              if (height > maxDim) {
+                width = Math.round(width * (maxDim / height));
+                height = maxDim;
+              }
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // Compress JPEG with quality 0.75 for good balance of quality/size
+            const compressed = canvas.toDataURL('image/jpeg', 0.75);
+            resolve(compressed);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Format bytes for display
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    // Handle photo selection
+    photoInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) {
+        selectedPhotoData = null;
+        photoPreviewContainer.classList.remove('show');
+        consentCheckboxDiv.style.display = 'none';
+        return;
+      }
+
+      // Validate file size (max 2 MB original)
+      if (file.size > 2 * 1024 * 1024) {
+        alert('File size must be less than 2 MB.');
+        photoInput.value = '';
+        return;
+      }
+
+      try {
+        selectedPhotoData = await compressImage(file);
+        selectedPhotoSize = selectedPhotoData.length;
+        
+        photoPreview.src = selectedPhotoData;
+        photoSize.textContent = formatBytes(selectedPhotoSize);
+        photoPreviewContainer.classList.add('show');
+        consentCheckboxDiv.style.display = 'flex';
+        consentCheckbox.checked = false;
+      } catch (err) {
+        console.error('Photo compression failed:', err);
+        alert('Failed to process photo. Please try a different image.');
+        photoInput.value = '';
+      }
+    });
+
+    // Remove photo
+    removePhotoBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      selectedPhotoData = null;
+      photoInput.value = '';
+      photoPreviewContainer.classList.remove('show');
+      consentCheckboxDiv.style.display = 'none';
+      consentCheckbox.checked = false;
+    });
+
+    // ===== Form submission =====
     form.addEventListener('submit', async (e)=>{
       e.preventDefault();
       const name = document.getElementById('name').value.trim();
       const lat = parseFloat(document.getElementById('lat').value.trim());
       const lng = parseFloat(document.getElementById('lng').value.trim());
       const message = document.getElementById('message').value.trim();
+      
       if (!isFinite(lat) || !isFinite(lng)) return alert('Please enter valid numeric coordinates.');
+      
+      // Validate photo consent if photo is selected
+      if (selectedPhotoData && !consentCheckbox.checked) {
+        return alert('Please confirm that the photo contains no people and you have permission to share it.');
+      }
       
       // Show loading
       loadingOverlay.style.display = 'flex';
@@ -416,17 +578,27 @@
 
       // Save to Supabase
       try{
+        const recordData = {
+          name: name || null,
+          latitude: lat,
+          longitude: lng,
+          message,
+          place_name: placeName,
+          timestamp: Date.now(),
+          submission_id: submissionId
+        };
+
+        // Add photo fields if photo is selected
+        if (selectedPhotoData) {
+          recordData.photo_data = selectedPhotoData;
+          recordData.photo_approved = true;
+          recordData.user_consents_sharing = true;
+          recordData.approved_at = new Date().toISOString();
+        }
+
         const { data, error } = await supabase
           .from('memories')
-          .insert([{
-            name: name || null,
-            latitude: lat,
-            longitude: lng,
-            message,
-            place_name: placeName,
-            timestamp: Date.now(),
-            submission_id: submissionId
-          }])
+          .insert([recordData])
           .select();
         
         if (error) throw error;
@@ -441,6 +613,10 @@
         loadingOverlay.style.display = 'none';
         
         form.reset();
+        selectedPhotoData = null;
+        photoPreviewContainer.classList.remove('show');
+        consentCheckboxDiv.style.display = 'none';
+        
         alert('Thanks — your memory is added to the map!');
       }catch(err){
         console.error(err);
@@ -618,6 +794,57 @@
 
 
     // small UX: scroll map to new marker when user clicks popup in list (not implemented here)
+
+    // ===== SCREENSHOT PREVENTION =====
+    // Disable keyboard shortcuts for screenshots
+    document.addEventListener('keydown', (e) => {
+      // PrintScreen
+      if (e.key === 'PrintScreen') {
+        e.preventDefault();
+        return false;
+      }
+      // Ctrl+Shift+S (Save Screenshot)
+      if (e.ctrlKey && e.shiftKey && e.key === 's') {
+        e.preventDefault();
+        return false;
+      }
+      // Cmd+Shift+3 (Mac Screenshot)
+      if (e.metaKey && e.shiftKey && e.key === '3') {
+        e.preventDefault();
+        return false;
+      }
+      // Cmd+Shift+4 (Mac Screenshot)
+      if (e.metaKey && e.shiftKey && e.key === '4') {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
+
+    // Disable right-click context menu
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      return false;
+    }, true);
+
+    // Disable Ctrl+P (Print)
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key === 'p') {
+        e.preventDefault();
+        return false;
+      }
+      if (e.metaKey && e.key === 'p') {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
+
+    // Additional protection: Disable F12 (Developer Tools)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && e.key === 'i')) {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
 
   </script>
 </body>

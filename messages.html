@@ -6,25 +6,30 @@
   <title>GIS Day — Live Messages</title>
   <style>
     * {box-sizing:border-box}
-    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;padding:0;background:#f6f8fb;color:#0b1220;-webkit-font-smoothing:antialiased}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;padding:0;background:#f6f8fb;color:#0b1220;-webkit-font-smoothing:antialiased;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}
     header{display:flex;gap:16px;align-items:center;padding:18px;background:linear-gradient(90deg,#0b74de22,#0b74de11);flex-wrap:wrap}
     header h2{margin:0;font-size:24px}
     .tiny{font-size:12px;color:#6b7a8b}
+    .data-status{margin-bottom:16px;padding:10px 12px;border-radius:6px;background:#fff4e5;color:#8a4b08;font-size:13px;display:none}
     .container{max-width:1400px;margin:0 auto;padding:18px}
     .message-rail-container{background:#fff;border-radius:12px;padding:24px;box-shadow:0 6px 18px rgba(11,18,32,0.06);margin-bottom:24px}
     .message-rail-container h3{margin:0 0 16px 0;font-size:20px;color:#0b1220}
     .top-cities{display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap}
     .city-badge{background:linear-gradient(135deg,#0b74de,#095bb5);color:#fff;padding:10px 18px;border-radius:20px;font-size:14px;font-weight:600;box-shadow:0 2px 8px rgba(11,116,222,0.3)}
     .city-badge .count{background:rgba(255,255,255,0.3);padding:3px 10px;border-radius:10px;margin-left:8px;font-size:12px}
-    .message-rail{position:relative;height:100px;overflow:hidden;background:#f6f8fb;border-radius:8px;padding:12px}
-    .message-track{display:flex;gap:16px;animation:scroll-rail 60s linear infinite;will-change:transform}
-    .message-track:hover{animation-play-state:paused}
-    .message-item{min-width:350px;background:#fff;padding:16px 20px;border-radius:8px;box-shadow:0 2px 6px rgba(11,18,32,0.08);border-left:4px solid #0b74de;flex-shrink:0;transition:all 0.3s}
+    .message-rail{position:relative;overflow:hidden;background:#f6f8fb;border-radius:8px;padding:12px;min-height:160px}
+    .message-track{display:flex;gap:16px;padding:4px 0;will-change:transform}
+    .message-track.scrolling{animation:scroll-rail 60s linear infinite}
+    .message-track.scrolling:hover{animation-play-state:paused}
+    .message-item{min-width:350px;background:#fff;padding:12px;border-radius:8px;box-shadow:0 2px 6px rgba(11,18,32,0.08);border-left:4px solid #0b74de;flex-shrink:0;transition:all 0.3s;display:flex;flex-direction:row;gap:12px;align-items:flex-start}
+    .message-item-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+    .message-item-photo{width:120px;height:100px;border-radius:6px;object-fit:cover;flex-shrink:0}
+    .message-item:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(11,18,32,0.15)}
     .message-item:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(11,18,32,0.15)}
     .message-item.new-message{animation:popIn 0.5s ease-out}
-    .message-author{font-weight:700;color:#0b74de;font-size:14px;margin-bottom:6px}
-    .message-text{font-size:14px;color:#0b1220;line-height:1.5;margin-bottom:6px}
-    .message-location{font-size:12px;color:#6b7a8b}
+    .message-author{font-weight:700;color:#0b74de;font-size:13px;margin-bottom:2px}
+    .message-text{font-size:13px;color:#0b1220;line-height:1.4;margin-bottom:4px;word-break:break-word}
+    .message-location{font-size:11px;color:#6b7a8b}
     .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-top:24px}
     .stat-card{background:#fff;padding:20px;border-radius:12px;box-shadow:0 6px 18px rgba(11,18,32,0.06);border-top:4px solid #0b74de}
     .stat-card h4{margin:0 0 8px 0;font-size:14px;color:#6b7a8b;text-transform:uppercase;letter-spacing:0.5px}
@@ -36,8 +41,12 @@
     @media (max-width: 768px){
       header h2{font-size:20px}
       .message-rail-container{padding:16px}
-      .message-rail{height:80px;padding:8px}
-      .message-item{min-width:280px;padding:12px 16px}
+      .message-rail{min-height:140px;padding:8px}
+      .message-item{min-width:280px;padding:10px;gap:8px;flex-direction:column}
+      .message-item-photo{width:100%;height:140px}
+      .message-author{font-size:12px}
+      .message-text{font-size:12px}
+      .message-location{font-size:10px}
       .top-cities{gap:8px}
       .city-badge{font-size:13px;padding:8px 14px}
       .stat-card .value{font-size:24px}
@@ -56,6 +65,7 @@
     <a href="index.html" class="back-link">← Back to Map</a>
     
     <div class="message-rail-container">
+      <div id="dataStatus" class="data-status" role="status"></div>
       <h3>🏙️ Top 5 Cities</h3>
       <div id="topCities" class="top-cities">
         <div class="city-badge">Loading...</div>
@@ -101,18 +111,22 @@
 
     // Load memories from Supabase
     async function loadMemories() {
-      const { data, error } = await supabase
-        .from('memories')
-        .select('*')
-        .order('timestamp', { ascending: false });
+      try {
+        const { data, error } = await supabase
+          .from('memories')
+          .select('*')
+          .order('timestamp', { ascending: false });
       
-      if (error) {
+        if (error) throw error;
+        cache = data || [];
+        updateDisplay();
+      } catch (error) {
         console.error('Error loading memories:', error);
+        const dataStatus = document.getElementById('dataStatus');
+        dataStatus.textContent = 'Shared memories are unavailable right now. Check the Supabase project connection.';
+        dataStatus.style.display = 'block';
         return;
       }
-      
-      cache = data || [];
-      updateDisplay();
     }
 
     // Update all displays
@@ -153,37 +167,58 @@
       const sortedMessages = [...cache].sort((a,b) => b.timestamp - a.timestamp);
       
       if (sortedMessages.length === 0){
-        trackEl.innerHTML = '<div class="message-item"><div class="message-text">No memories yet. Be the first to add one!</div></div>';
+        trackEl.innerHTML = '<div class="message-item"><div class="message-item-content"><div class="message-text">No memories yet. Be the first to add one!</div></div></div>';
+        trackEl.classList.remove('scrolling');
         return;
       }
       
-      // Duplicate messages for seamless loop
-      const messagesToShow = sortedMessages.slice(0, 20);
-      const duplicatedMessages = [...messagesToShow, ...messagesToShow];
+      // Only duplicate messages when scrolling (5+ messages)
+      const shouldScroll = sortedMessages.length >= 5;
+      const displayMessages = shouldScroll ? [...sortedMessages, ...sortedMessages] : sortedMessages;
       
-      trackEl.innerHTML = duplicatedMessages.map(m => {
+      trackEl.innerHTML = displayMessages.map(m => {
         const cityName = m.place_name ? m.place_name.split(',')[0].trim() : 'Unknown Location';
+        const photoHtml = m.photo_data && m.photo_approved 
+          ? `<img src="${m.photo_data}" class="message-item-photo" alt="Memory photo" />`
+          : '';
+        
         return `
           <div class="message-item">
-            <div class="message-author">${escapeHtml(m.name || 'Anonymous')}</div>
-            <div class="message-text">${escapeHtml(m.message)}</div>
-            <div class="message-location">📍 ${escapeHtml(cityName)}</div>
+            ${photoHtml}
+            <div class="message-item-content">
+              <div class="message-author">${escapeHtml(m.name || 'Anonymous')}</div>
+              <div class="message-text">${escapeHtml(m.message)}</div>
+              <div class="message-location">📍 ${escapeHtml(cityName)}</div>
+            </div>
           </div>
         `;
       }).join('');
+      
+      // Only enable scrolling animation if 5+ messages
+      if (shouldScroll) {
+        trackEl.classList.add('scrolling');
+      } else {
+        trackEl.classList.remove('scrolling');
+      }
     }
 
     // Add new message with pop-in animation
     function addNewMessageToRail(message){
       const trackEl = document.getElementById('messageTrack');
       const cityName = message.place_name ? message.place_name.split(',')[0].trim() : 'Unknown Location';
+      const photoHtml = message.photo_data && message.photo_approved 
+        ? `<img src="${message.photo_data}" class="message-item-photo" alt="Memory photo" />`
+        : '';
       
       const newItem = document.createElement('div');
       newItem.className = 'message-item new-message';
       newItem.innerHTML = `
-        <div class="message-author">${escapeHtml(message.name || 'Anonymous')}</div>
-        <div class="message-text">${escapeHtml(message.message)}</div>
-        <div class="message-location">📍 ${escapeHtml(cityName)}</div>
+        ${photoHtml}
+        <div class="message-item-content">
+          <div class="message-author">${escapeHtml(message.name || 'Anonymous')}</div>
+          <div class="message-text">${escapeHtml(message.message)}</div>
+          <div class="message-location">📍 ${escapeHtml(cityName)}</div>
+        </div>
       `;
       
       trackEl.insertBefore(newItem, trackEl.firstChild);
@@ -231,6 +266,62 @@
 
     // Initial load
     loadMemories();
+
+    // Auto-refresh dashboard every 30 seconds
+    setInterval(() => {
+      loadMemories();
+    }, 30000);
+
+    // ===== SCREENSHOT PREVENTION =====
+    // Disable keyboard shortcuts for screenshots
+    document.addEventListener('keydown', (e) => {
+      // PrintScreen
+      if (e.key === 'PrintScreen') {
+        e.preventDefault();
+        return false;
+      }
+      // Ctrl+Shift+S (Save Screenshot)
+      if (e.ctrlKey && e.shiftKey && e.key === 's') {
+        e.preventDefault();
+        return false;
+      }
+      // Cmd+Shift+3 (Mac Screenshot)
+      if (e.metaKey && e.shiftKey && e.key === '3') {
+        e.preventDefault();
+        return false;
+      }
+      // Cmd+Shift+4 (Mac Screenshot)
+      if (e.metaKey && e.shiftKey && e.key === '4') {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
+
+    // Disable right-click context menu
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      return false;
+    }, true);
+
+    // Disable Ctrl+P (Print)
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key === 'p') {
+        e.preventDefault();
+        return false;
+      }
+      if (e.metaKey && e.key === 'p') {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
+
+    // Additional protection: Disable F12 (Developer Tools)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && e.key === 'i')) {
+        e.preventDefault();
+        return false;
+      }
+    }, true);
   </script>
 </body>
 </html>
