@@ -562,6 +562,16 @@
       });
     }
 
+    async function compressImageWithRetry(file) {
+      try {
+        return await compressImage(file);
+      } catch (firstError) {
+        console.warn('Photo processing failed on first attempt; retrying.', firstError);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return compressImage(file);
+      }
+    }
+
     // Format bytes for display
     function formatBytes(bytes) {
       if (bytes < 1024) return bytes + ' B';
@@ -587,7 +597,7 @@
       }
 
       try {
-        selectedPhotoData = await compressImage(file);
+        selectedPhotoData = await compressImageWithRetry(file);
         selectedPhotoSize = selectedPhotoData.length;
         
         photoPreview.src = selectedPhotoData;
